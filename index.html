@@ -99,12 +99,20 @@
     }
     .compare .cmp-label.left  { left: 10px; }
     .compare .cmp-label.right { right: 10px; z-index: 3; }
+    .compare .psnr-badge {
+        position: absolute; bottom: 10px; right: 10px; z-index: 3;
+        font-size: 0.7rem; font-weight: 700; color: #fff; pointer-events: none;
+        background: linear-gradient(135deg, rgba(6,182,212,0.92), rgba(139,92,246,0.92));
+        padding: 0.3rem 0.65rem; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        font-family: 'Space Grotesk', sans-serif;
+    }
     .compare.mini { border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.14); }
     .compare.mini .handle::before { width: 30px; height: 30px; }
     .compare.mini .handle::after { font-size: 11px; }
     .compare.mini .cmp-label { font-size: 0.58rem; padding: 0.2rem 0.45rem; top: 8px; }
     .compare.mini .cmp-label.left { left: 8px; }
     .compare.mini .cmp-label.right { right: 8px; }
+    .compare.mini .psnr-badge { font-size: 0.62rem; padding: 0.24rem 0.5rem; bottom: 8px; right: 8px; }
 
     /* ===== BibTeX ===== */
     .bibtex-block { position: relative; }
@@ -325,6 +333,7 @@
                 <img class="cmp-img after-img" alt="MoSE restoration">
                 <span class="cmp-label left">Degraded Input</span>
                 <span class="cmp-label right">MoSE</span>
+                <span class="psnr-badge" id="main-psnr"></span>
                 <div class="handle" style="left:50%"></div>
             </div>
             <p class="text-center text-xs text-gray-400 mt-3" id="main-caption"></p>
@@ -443,12 +452,12 @@ const CLIPS = [
     { id: 'noisy',           label: 'Denoising',             group: 'global', in: 14.36, out: 35.55, caption: 'Severe sensor noise — iterative denoising restores clean edges without over-smoothing.' },
     { id: 'motion-blurry',   label: 'Motion Deblur',         group: 'global', in: 21.91, out: 28.92, caption: 'GoPro motion blur — sharp structure recovered from a fast-moving scene.' },
     { id: 'gaussian-blurry', label: 'Gaussian Deblur',       group: 'global', in: 20.95, out: 29.08, caption: 'Gaussian blur removed; fine text and edges become legible again.' },
-    { id: 'low-light',       label: 'Low-Light',             group: 'global', in:  5.09, out: 30.95, caption: 'Near-black input relit to a natural, noise-free exposure.' },
+    { id: 'low-light',       label: 'Low-Light',             group: 'global', in:  5.09, out: 30.95, caption: 'Near-black input (5.1 dB) relit to a natural, noise-free exposure.' },
     { id: 'jpeg-compressed', label: 'JPEG Artifacts',        group: 'global', in: 26.85, out: 29.18, caption: 'Blocking and ringing artifacts cleaned from a heavily compressed image.' },
     { id: 'shadowed',        label: 'Shadow Removal',        group: 'local',  in: 11.43, out: 32.55, caption: 'Local degradation — the MAR expert rebuilds the wall from clean surrounding context.' },
     { id: 'snowy',           label: 'Desnowing',             group: 'local',  in: 14.76, out: 34.23, caption: 'Snowflakes occlude the scene locally; MAR inpaints them from clean background.' },
     { id: 'raindrop',        label: 'Raindrop Removal',      group: 'local',  in: 17.92, out: 32.20, caption: 'Adherent raindrops on the lens removed with locally coherent structure.' },
-    { id: 'uncompleted',     label: 'Face Inpainting',       group: 'local',  in:  5.39, out: 36.63, caption: 'Masked face regions regenerated — the strongest showcase of the MAR prior.' },
+    { id: 'uncompleted',     label: 'Face Inpainting',       group: 'local',  in:  5.39, out: 36.63, caption: 'Masked face regions regenerated — the strongest showcase of the MAR prior (+31.2 dB).' },
 ];
 const ASSET = id => ({ before: `assets/${id}_input.jpg`, after: `assets/${id}_output.jpg` });
 
@@ -495,12 +504,14 @@ function initCompare(root) {
 const mainRoot = document.getElementById('main-compare');
 const mainCtl  = initCompare(mainRoot);
 const chipWrap = document.getElementById('task-chips');
+const mainPsnr = document.getElementById('main-psnr');
 const mainCap  = document.getElementById('main-caption');
 
 function showClip(clip) {
     const a = ASSET(clip.id);
     mainCtl.before.src = a.before;
     mainCtl.after.src  = a.after;
+    mainPsnr.textContent = `${clip.in.toFixed(1)} → ${clip.out.toFixed(1)} dB  (+${(clip.out - clip.in).toFixed(1)})`;
     mainCap.textContent = clip.caption;
     mainCtl.apply(0.5);
     chipWrap.querySelectorAll('.task-chip').forEach(c => c.classList.toggle('active', c.dataset.id === clip.id));
@@ -529,6 +540,7 @@ CLIPS.forEach(clip => {
             <img class="cmp-img after-img"  loading="lazy" src="${a.after}"  alt="${clip.label} — MoSE restoration">
             <span class="cmp-label left">Input</span>
             <span class="cmp-label right">MoSE</span>
+            <span class="psnr-badge">+${(clip.out - clip.in).toFixed(1)} dB</span>
             <div class="handle" style="left:50%"></div>
         </div>
         <p class="text-center text-sm font-semibold mt-2 font-display">${clip.label}
