@@ -54,9 +54,10 @@ python -m http.server 8000
 ## 📜 Citation
 
 ```bibtex
-@article{lu2026mose,
+@inproceedings{lu2026mose,
   title={Expert Weaving: Marrying Masked Auto-Regressive and Diffusion Models for Unified Image Restoration},
   author={Lu, Xin and Huang, Jie and Xiao, Jie and Li, Dong and Fu, Xueyang},
+  booktitle={European Conference on Computer Vision (ECCV)},
   year={2026}
 }
 ```
