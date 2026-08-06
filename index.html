@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MoSE — Expert Weaving: Marrying Masked Auto-Regressive and Diffusion Models for Unified Image Restoration</title>
+<meta name="description" content="MoSE (Mixture-of-Synergy-Experts) weaves MAR and Diffusion generative experts with a fidelity-oriented backbone via a DINOv3-guided semantic-aware router for all-in-one image restoration.">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config = { darkMode: 'class' };</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+<style>
+    :root {
+        --ms-l: #06b6d4;   /* cyan  — the "fidelity thread"   */
+        --ms-r: #8b5cf6;   /* violet — the "generative thread" */
+    }
+    html { scroll-behavior: smooth; }
+    body { font-family: 'Inter', sans-serif; }
+    h1, h2, h3, .font-display { font-family: 'Space Grotesk', sans-serif; }
+
+    .gradient-text {
+        background: linear-gradient(135deg, var(--ms-l), var(--ms-r));
+        -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+
+    /* Fade-in on scroll */
+    .fade-in-up { opacity: 0; transform: translateY(22px); transition: opacity 0.7s ease, transform 0.7s ease; }
+    .fade-in-up.visible { opacity: 1; transform: translateY(0); }
+
+    /* ===== Nav ===== */
+    #top-nav { background: transparent; transition: background 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease; border-bottom: 1px solid transparent; }
+    #top-nav.scrolled { background: rgba(255,255,255,0.86); backdrop-filter: blur(10px); border-bottom-color: #e5e7eb; box-shadow: 0 2px 12px rgba(0,0,0,0.06); }
+    #top-nav.scrolled .nav-title { color: #111827; }
+    #top-nav.scrolled .nav-link { color: #4b5563; }
+    #top-nav.scrolled .nav-link:hover { color: var(--ms-r); }
+    #top-nav.scrolled #dark-toggle { background-color: transparent; border-color: #d1d5db; }
+    #top-nav.scrolled #dark-toggle i { color: #4b5563; }
+
+    /* ===== Hero ===== */
+    #hero { background: radial-gradient(1100px 600px at 12% -8%, rgba(6,182,212,0.32), transparent 60%),
+                        radial-gradient(1000px 640px at 88% 4%, rgba(139,92,246,0.35), transparent 60%),
+                        linear-gradient(165deg, #0b1220 0%, #101a33 55%, #140f2e 100%); }
+    .hero-chip { border: 1px solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.08); backdrop-filter: blur(4px); }
+    .hero-btn { transition: all 0.25s ease; }
+    /* Weave pattern overlay */
+    .weave-bg { position: absolute; inset: 0; opacity: 0.10; pointer-events: none;
+        background-image: repeating-linear-gradient(45deg,  rgba(6,182,212,0.8) 0 2px, transparent 2px 26px),
+                          repeating-linear-gradient(-45deg, rgba(139,92,246,0.8) 0 2px, transparent 2px 26px); }
+
+    /* ===== Feature cards ===== */
+    .feature-card { transition: box-shadow 0.3s ease, transform 0.3s ease; }
+    .feature-card:hover { box-shadow: 0 12px 30px rgba(0,0,0,0.10); transform: translateY(-3px); }
+
+    /* ===== Task chips ===== */
+    .task-chip {
+        border: 2px solid #e2e8f0; background: #fff; color: #475569;
+        padding: 0.4rem 0.95rem; border-radius: 9999px; font-size: 0.8rem; font-weight: 600;
+        cursor: pointer; transition: all 0.2s ease; font-family: 'Space Grotesk', sans-serif;
+    }
+    .task-chip:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(0,0,0,0.12); border-color: #c7d2fe; }
+    .task-chip.active { color: #fff; border-color: transparent;
+        background: linear-gradient(135deg, var(--ms-l), var(--ms-r));
+        box-shadow: 0 0 0 4px rgba(139,92,246,0.18), 0 6px 18px rgba(99,102,241,0.35); }
+
+    /* ===== Compare widget (drag wipe, image version) ===== */
+    .compare {
+        position: relative; width: 100%; border-radius: 14px; overflow: hidden;
+        background: #000; user-select: none; touch-action: pan-y;
+        box-shadow: 0 20px 60px rgba(0,0,0,0.18);
+    }
+    .compare img.cmp-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+    .compare .after-img { z-index: 2; }  /* clipped to reveal the right side */
+    .compare .aspect-spacer { display: block; width: 100%; }
+    .compare .handle {
+        position: absolute; top: 0; bottom: 0; width: 3px;
+        background: rgba(255,255,255,0.95);
+        box-shadow: 0 0 0 1px rgba(0,0,0,0.25), 0 0 14px rgba(0,0,0,0.35);
+        z-index: 4; transform: translateX(-50%); cursor: ew-resize;
+    }
+    .compare .handle::before {
+        content: ""; position: absolute; top: 50%; left: 50%;
+        width: 44px; height: 44px; transform: translate(-50%, -50%); border-radius: 9999px;
+        background: linear-gradient(135deg, var(--ms-l), var(--ms-r));
+        box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+    }
+    .compare .handle::after {
+        content: "\f337"; font-family: "Font Awesome 6 Free"; font-weight: 900;
+        position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+        color: #fff; font-size: 15px; z-index: 5;
+    }
+    .compare .cmp-label {
+        position: absolute; top: 10px; z-index: 3;
+        font-size: 0.68rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+        color: #fff; background: rgba(0,0,0,0.55); backdrop-filter: blur(3px);
+        padding: 0.26rem 0.6rem; border-radius: 6px; pointer-events: none;
+        font-family: 'Space Grotesk', sans-serif;
+    }
+    .compare .cmp-label.left  { left: 10px; }
+    .compare .cmp-label.right { right: 10px; z-index: 3; }
+    .compare .psnr-badge {
+        position: absolute; bottom: 10px; right: 10px; z-index: 3;
+        font-size: 0.7rem; font-weight: 700; color: #fff; pointer-events: none;
+        background: linear-gradient(135deg, rgba(6,182,212,0.92), rgba(139,92,246,0.92));
+        padding: 0.3rem 0.65rem; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        font-family: 'Space Grotesk', sans-serif;
+    }
+    .compare.mini { border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.14); }
+    .compare.mini .handle::before { width: 30px; height: 30px; }
+    .compare.mini .handle::after { font-size: 11px; }
+    .compare.mini .cmp-label { font-size: 0.58rem; padding: 0.2rem 0.45rem; top: 8px; }
+    .compare.mini .cmp-label.left { left: 8px; }
+    .compare.mini .cmp-label.right { right: 8px; }
+    .compare.mini .psnr-badge { font-size: 0.62rem; padding: 0.24rem 0.5rem; bottom: 8px; right: 8px; }
+
+    /* ===== BibTeX ===== */
+    .bibtex-block { position: relative; }
+    .bibtex-block .copy-btn {
+        position: absolute; top: 0.75rem; right: 0.75rem;
+        display: inline-flex; align-items: center; gap: 6px;
+        background: linear-gradient(135deg, var(--ms-l), var(--ms-r)); border: none; color: #fff;
+        padding: 0.4rem 0.9rem; border-radius: 8px; cursor: pointer;
+        font-size: 0.78rem; font-weight: 700; font-family: 'Space Grotesk', sans-serif;
+        box-shadow: 0 4px 12px rgba(99,102,241,0.35); transition: all 0.2s;
+    }
+    .bibtex-block .copy-btn:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(99,102,241,0.45); }
+
+    /* ===== Scroll-to-top ===== */
+    #scroll-top-btn { transition: opacity 0.3s ease, transform 0.3s ease, filter 0.2s ease; opacity: 0; pointer-events: none; transform: translateY(8px); }
+    #scroll-top-btn.visible { opacity: 1; transform: translateY(0); pointer-events: auto; }
+    #scroll-top-btn:hover { filter: brightness(1.08); transform: translateY(-2px) scale(1.05); }
+
+    /* ===== Dark Mode ===== */
+    html.dark body { background-color: #111827; color: #e5e7eb; }
+    html.dark .bg-gray-50, html.dark section.bg-gray-50 { background-color: #1f2937 !important; }
+    html.dark .bg-white { background-color: #111827 !important; }
+    html.dark .feature-card.bg-white { background-color: #374151 !important; }
+    html.dark .feature-card:hover { box-shadow: 0 12px 30px rgba(0,0,0,0.45); }
+    html.dark #top-nav.scrolled { background: rgba(17,24,39,0.85); border-bottom-color: #374151; }
+    html.dark #top-nav.scrolled .nav-title { color: #f3f4f6; }
+    html.dark #top-nav.scrolled .nav-link { color: #d1d5db; }
+    html.dark .text-gray-900 { color: #f3f4f6 !important; }
+    html.dark .text-gray-800 { color: #e5e7eb !important; }
+    html.dark .text-gray-700 { color: #d1d5db !important; }
+    html.dark .text-gray-600 { color: #9ca3af !important; }
+    html.dark .text-gray-500 { color: #9ca3af !important; }
+    html.dark .task-chip { background: #1e293b; border-color: #475569; color: #cbd5e1; }
+    html.dark .task-chip.active { color: #fff; border-color: transparent; }
+    html.dark .border-gray-200 { border-color: #374151 !important; }
+    html.dark footer.bg-gray-100 { background-color: #0f172a !important; }
+    html.dark .res-table th { background: #1e293b !important; color: #e2e8f0 !important; }
+    html.dark .res-table td { border-color: #334155 !important; }
+    html.dark .res-table tr:nth-child(even) td { background: #16202e; }
+
+    /* Results table */
+    .res-table { border-collapse: collapse; width: 100%; font-size: 0.86rem; }
+    .res-table th { background: #f1f5f9; font-family: 'Space Grotesk', sans-serif; font-weight: 600; padding: 0.55rem 0.9rem; text-align: center; }
+    .res-table td { padding: 0.5rem 0.9rem; text-align: center; border-bottom: 1px solid #e5e7eb; }
+    .res-table tr:nth-child(even) td { background: #f8fafc; }
+    .res-table .ours td { font-weight: 700; }
+</style>
+</head>
+<body class="bg-white text-gray-800 antialiased">
+
+<!-- ============================================
+     0. Nav
+     ============================================ -->
+<nav id="top-nav" class="fixed top-0 left-0 right-0 z-50 px-5 py-3">
+    <div class="max-w-6xl mx-auto flex items-center justify-between">
+        <a href="#hero" class="nav-title font-display font-bold text-lg text-white tracking-tight">
+            <span class="gradient-text">Mo</span><span>SE</span>
+        </a>
+        <div class="flex items-center gap-5">
+            <a href="#abstract" class="nav-link text-sm font-medium text-gray-200 hover:text-cyan-300 transition-colors hidden md:inline">Abstract</a>
+            <a href="#method" class="nav-link text-sm font-medium text-gray-200 hover:text-cyan-300 transition-colors hidden md:inline">Method</a>
+            <a href="#compare" class="nav-link text-sm font-medium text-gray-200 hover:text-cyan-300 transition-colors hidden md:inline">Stream It</a>
+            <a href="#gallery" class="nav-link text-sm font-medium text-gray-200 hover:text-cyan-300 transition-colors hidden md:inline">Gallery</a>
+            <a href="#results" class="nav-link text-sm font-medium text-gray-200 hover:text-cyan-300 transition-colors hidden md:inline">Results</a>
+            <a href="#bibtex" class="nav-link text-sm font-medium text-gray-200 hover:text-cyan-300 transition-colors hidden md:inline">BibTeX</a>
+            <button id="dark-toggle" class="ml-2 p-2 rounded-full bg-white/15 border border-white/30 hover:bg-white/25 hover:border-white/50 transition-colors" aria-label="Toggle dark mode">
+                <i class="fas fa-moon text-gray-200"></i>
+            </button>
+        </div>
+    </div>
+</nav>
+
+<!-- ============================================
+     1. Hero
+     ============================================ -->
+<section id="hero" class="relative min-h-screen flex items-center justify-center overflow-hidden">
+    <div class="weave-bg"></div>
+    <div class="relative z-10 max-w-5xl mx-auto px-4 py-28 text-center">
+        <span class="hero-chip inline-flex items-center gap-2 text-cyan-200 text-xs font-semibold tracking-widest uppercase px-4 py-1.5 rounded-full mb-7">
+            <i class="fas fa-wand-magic-sparkles"></i> All-in-One Image Restoration
+        </span>
+        <h1 class="text-4xl md:text-6xl font-bold text-white leading-tight tracking-tight">
+            Expert <span class="gradient-text">Weaving</span>
+        </h1>
+        <p class="mt-4 text-lg md:text-2xl text-gray-300 font-display font-medium max-w-3xl mx-auto">
+            Marrying Masked Auto-Regressive and Diffusion Models<br class="hidden md:block">
+            for Unified Image Restoration
+        </p>
+
+        <div class="mt-8 text-gray-300 text-sm md:text-base leading-relaxed">
+            <p class="font-medium text-gray-200">
+                Xin Lu &nbsp;&middot;&nbsp; Jie Huang<sup>‡</sup> &nbsp;&middot;&nbsp; Jie Xiao &nbsp;&middot;&nbsp; Dong Li &nbsp;&middot;&nbsp; Xueyang Fu
+            </p>
+            <p class="mt-1.5 text-gray-400 text-xs md:text-sm">University of Science and Technology of China</p>
+            <p class="mt-1 text-gray-500 text-xs"><sup>‡</sup> Project leader &amp; corresponding author</p>
+        </div>
+
+        <!-- Buttons: Paper · Code -->
+        <div class="flex flex-wrap justify-center gap-3 mt-9">
+            <a href="https://github.com/xin1u/MoSE_PAGE" class="hero-btn inline-flex items-center gap-2 text-white px-6 py-3 rounded-full font-bold text-sm hover:shadow-xl hover:scale-105 transition-all" style="background: linear-gradient(135deg, var(--ms-l), var(--ms-r)); box-shadow: 0 8px 22px rgba(99,102,241,0.4);">
+                <i class="fas fa-file-pdf"></i> Paper
+            </a>
+            <a href="https://github.com/xin1u/MoSE_PAGE" class="hero-btn inline-flex items-center gap-2 bg-white text-gray-900 border-2 border-white px-6 py-3 rounded-full font-bold text-sm hover:scale-105 hover:shadow-xl transition-all" style="box-shadow: 0 8px 22px rgba(0,0,0,0.28);">
+                <i class="fab fa-github"></i> Code
+            </a>
+        </div>
+
+        <!-- Headline stats -->
+        <div class="flex flex-wrap justify-center gap-x-8 gap-y-3 mt-10 text-sm text-gray-300">
+            <span><span class="font-bold text-white font-display">10+</span> degradation types, one model</span>
+            <span><span class="font-bold text-white font-display">+1.03 dB</span> over prior art on AIO-10</span>
+            <span><span class="font-bold text-white font-display">42M</span> params — 31&times; smaller than 1.3B VLM pipelines</span>
+        </div>
+
+        <p class="mt-12 text-xs text-gray-500 tracking-wide uppercase">
+            <i class="fas fa-arrow-down mr-1"></i> Drag the dividers below to see MoSE restore
+        </p>
+    </div>
+</section>
+
+<!-- ============================================
+     2. Abstract
+     ============================================ -->
+<section id="abstract" class="py-16 px-4">
+    <div class="max-w-3xl mx-auto fade-in-up">
+        <h2 class="text-3xl font-bold text-center mb-8">Abstract</h2>
+        <p class="text-gray-600 leading-relaxed text-justify">
+            All-in-one image restoration aims to handle diverse degradations within a unified framework.
+            While Mixture-of-Experts (MoE) architectures offer a scalable path, existing designs predominantly
+            rely on vanilla end-to-end fidelity-oriented experts that lack task-adaptive generative priors,
+            limiting their ability to recover realistic structures and textures in complex scenarios.
+            In this paper, we first investigate complementary task-adaptive generative priors:
+            <span class="font-semibold text-gray-800">Masked Auto-Regressive (MAR) experts</span> are tailored for
+            <span class="font-semibold text-gray-800">local degradations</span> (e.g., shadow) by reconstructing semantic
+            structures via clean local backgrounds; conversely, <span class="font-semibold text-gray-800">Diffusion experts</span>
+            excel at <span class="font-semibold text-gray-800">global degradations</span> (e.g., noise) by recovering textural
+            details through iterative denoising. Motivated by these insights, we propose
+            <span class="font-semibold gradient-text">Mixture-of-Synergy-Experts (MoSE)</span>, a novel framework that deeply
+            integrates these complementary generative priors into the MoE architecture and synergizes MAR and
+            Diffusion experts with vanilla backbones at both image and feature levels. MoSE is orchestrated by a
+            <span class="font-semibold text-gray-800">DINOv3-guided semantic-aware router</span> that adaptively regulates
+            not only expert coordination but also generation control: mask sizes are adjusted to handle varying scales
+            of local semantic corruption, while iteration steps are modulated according to degradation intensity.
+            By synergistically &ldquo;weaving&rdquo; complementary experts, our approach achieves a controllable
+            fidelity-perception trade-off. Comprehensive experiments demonstrate the effectiveness of MoSE,
+            achieving competitive performance across various all-in-one image restoration benchmarks.
+        </p>
+    </div>
+</section>
+
+<!-- ============================================
+     3. Method / Key Contributions
+     ============================================ -->
+<section id="method" class="py-16 px-4 bg-gray-50">
+    <div class="max-w-5xl mx-auto">
+        <h2 class="text-3xl font-bold text-center mb-4 fade-in-up">Key Contributions</h2>
+        <p class="text-gray-500 text-center mb-10 max-w-2xl mx-auto fade-in-up">
+            Two generative paradigms, one fidelity backbone — woven together by a semantic-aware router.
+        </p>
+        <div class="grid md:grid-cols-3 gap-6">
+            <div class="feature-card bg-white rounded-xl p-6 pl-7 border-l-4 border-cyan-500 fade-in-up">
+                <div class="text-2xl mb-3"><i class="fas fa-puzzle-piece gradient-text"></i></div>
+                <h3 class="font-bold text-lg mb-2">Task-Adaptive Generative Priors</h3>
+                <p class="text-sm text-gray-600 leading-relaxed">
+                    MAR experts reconstruct semantic structure from clean local context — ideal for
+                    <span class="font-semibold">local</span> degradations (shadow, inpainting). Diffusion experts
+                    iteratively denoise high-frequency texture — ideal for <span class="font-semibold">global</span>
+                    degradations (noise, rain, haze). Their priors are complementary, not redundant.
+                </p>
+            </div>
+            <div class="feature-card bg-white rounded-xl p-6 pl-7 border-l-4 border-indigo-500 fade-in-up">
+                <div class="text-2xl mb-3"><i class="fas fa-layer-group gradient-text"></i></div>
+                <h3 class="font-bold text-lg mb-2">Dual-Level Expert Weaving</h3>
+                <p class="text-sm text-gray-600 leading-relaxed">
+                    Lightweight low-rank MAR &amp; Diffusion experts provide global anchors at the
+                    <span class="font-semibold">image level</span>, while MoSE blocks inside the vanilla decoder
+                    perform <span class="font-semibold">feature-level</span> fusion via wavelet-guided
+                    frequency-division prior injection (WFPI) — low-frequency semantics and high-frequency detail
+                    are injected where each belongs.
+                </p>
+            </div>
+            <div class="feature-card bg-white rounded-xl p-6 pl-7 border-l-4 border-violet-500 fade-in-up">
+                <div class="text-2xl mb-3"><i class="fas fa-route gradient-text"></i></div>
+                <h3 class="font-bold text-lg mb-2">DINOv3 Semantic-Aware Router</h3>
+                <p class="text-sm text-gray-600 leading-relaxed">
+                    A router built on DINOv3's degradation-robust representation space coordinates the experts
+                    <span class="font-semibold">and</span> their generation controls: MAR mask sizes adapt to the scale
+                    of local corruption, Diffusion iteration steps to degradation intensity — enabling a controllable
+                    fidelity-perception trade-off at only <span class="font-semibold">42M</span> parameters.
+                </p>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ============================================
+     4. Stream It — main compare
+     ============================================ -->
+<section id="compare" class="py-16 px-4">
+    <div class="max-w-5xl mx-auto">
+        <h2 class="text-3xl font-bold text-center mb-3 fade-in-up">Stream It: Before &harr; After</h2>
+        <p class="text-gray-500 text-center mb-8 max-w-2xl mx-auto fade-in-up">
+            Pick a degradation, then drag the divider to wipe between the
+            <span class="font-semibold text-gray-700">degraded input</span> (left) and the
+            <span class="font-semibold gradient-text">MoSE restoration</span> (right).
+            All results come from a <span class="font-semibold text-gray-700">single all-in-one model</span> —
+            no per-task fine-tuning.
+        </p>
+
+        <!-- Task selector -->
+        <div class="flex flex-wrap justify-center gap-2 mb-6 fade-in-up" id="task-chips"></div>
+
+        <!-- Main comparison -->
+        <div class="fade-in-up">
+            <div class="compare" id="main-compare">
+                <span class="aspect-spacer" style="padding-top:66%"></span>
+                <img class="cmp-img before-img" alt="Degraded input">
+                <img class="cmp-img after-img" alt="MoSE restoration">
+                <span class="cmp-label left">Degraded Input</span>
+                <span class="cmp-label right">MoSE</span>
+                <span class="psnr-badge" id="main-psnr"></span>
+                <div class="handle" style="left:50%"></div>
+            </div>
+            <p class="text-center text-xs text-gray-400 mt-3" id="main-caption"></p>
+        </div>
+    </div>
+</section>
+
+<!-- ============================================
+     5. Gallery — all pairs
+     ============================================ -->
+<section id="gallery" class="bg-gray-50 py-16 px-4">
+    <div class="max-w-6xl mx-auto">
+        <h2 class="text-3xl font-bold text-center mb-3 fade-in-up">Gallery: One Model, Eleven Tasks</h2>
+        <p class="text-gray-500 text-center mb-10 max-w-2xl mx-auto fade-in-up">
+            Every tile below is draggable too. Inputs are real validation samples from the
+            10-degradation benchmark; outputs are raw MoSE predictions (no input ensembling).
+        </p>
+        <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-6" id="gallery-grid"></div>
+    </div>
+</section>
+
+<!-- ============================================
+     6. Results
+     ============================================ -->
+<section id="results" class="py-16 px-4">
+    <div class="max-w-4xl mx-auto">
+        <h2 class="text-3xl font-bold text-center mb-3 fade-in-up">Benchmark Results</h2>
+        <p class="text-gray-500 text-center mb-8 max-w-2xl mx-auto fade-in-up">
+            Average PSNR&thinsp;/&thinsp;SSIM&thinsp;/&thinsp;LPIPS across the four standard all-in-one settings.
+            MoSE leads on every setting while staying at 42M parameters.
+        </p>
+        <div class="overflow-x-auto rounded-xl border border-gray-200 fade-in-up">
+            <table class="res-table">
+                <thead>
+                    <tr>
+                        <th class="text-left">Setting</th>
+                        <th>Best prior art</th>
+                        <th>PSNR&thinsp;↑</th>
+                        <th>SSIM&thinsp;↑</th>
+                        <th>LPIPS&thinsp;↓</th>
+                        <th><span class="gradient-text">MoSE (42M)</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="text-left font-semibold">AIO-3 <span class="font-normal text-gray-400">(dehaze · derain · denoise)</span></td>
+                        <td>MoCE-IR / JarvisIR — 32.73 / 0.917</td>
+                        <td>32.79</td><td>0.919</td><td>0.132</td>
+                        <td><i class="fas fa-crown text-amber-400"></i></td>
+                    </tr>
+                    <tr>
+                        <td class="text-left font-semibold">AIO-5 <span class="font-normal text-gray-400">(+ deblur · low-light)</span></td>
+                        <td>MoCE-IR — 30.58 / 0.919</td>
+                        <td>30.81</td><td>0.923</td><td>0.154</td>
+                        <td><i class="fas fa-crown text-amber-400"></i></td>
+                    </tr>
+                    <tr>
+                        <td class="text-left font-semibold">AIO-10 <span class="font-normal text-gray-400">(10 degradations)</span></td>
+                        <td>JarvisIR (1300M) — 27.43 / 0.855</td>
+                        <td><span class="font-bold">28.46</span> <span class="text-emerald-500 text-xs font-bold">+1.03</span></td>
+                        <td>0.861</td><td>0.126</td>
+                        <td><i class="fas fa-crown text-amber-400"></i></td>
+                    </tr>
+                    <tr>
+                        <td class="text-left font-semibold">CDD11 <span class="font-normal text-gray-400">(composited degradations)</span></td>
+                        <td>JarvisIR — 29.06 / 0.881</td>
+                        <td>29.21</td><td>0.888</td><td>0.189</td>
+                        <td><i class="fas fa-crown text-amber-400"></i></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <p class="text-xs text-gray-400 text-center mt-3 fade-in-up">
+            Full per-dataset tables, ablations (DINOv3 router, WFPI, expert warm-up) and the fidelity-perception
+            modulation study are in the paper.
+        </p>
+    </div>
+</section>
+
+<!-- ============================================
+     7. BibTeX
+     ============================================ -->
+<section id="bibtex" class="bg-gray-50 py-16 px-4">
+    <div class="max-w-3xl mx-auto fade-in-up">
+        <h2 class="text-3xl font-bold text-center mb-8">Citation</h2>
+        <div class="bibtex-block bg-gray-900 text-gray-300 rounded-xl p-6 font-mono text-sm leading-relaxed overflow-x-auto">
+            <button class="copy-btn"><i class="fas fa-copy"></i> Copy</button>
+<pre class="bibtex-code">@article{lu2026mose,
+  title={Expert Weaving: Marrying Masked Auto-Regressive and Diffusion Models for Unified Image Restoration},
+  author={Lu, Xin and Huang, Jie and Xiao, Jie and Li, Dong and Fu, Xueyang},
+  year={2026}
+}</pre>
+        </div>
+    </div>
+</section>
+
+<!-- ============================================
+     8. Footer
+     ============================================ -->
+<footer class="bg-gray-100 py-8 px-4 text-center text-sm text-gray-500">
+    <p>This website is licensed under a
+        <a href="http://creativecommons.org/licenses/by-sa/4.0/" class="hover:text-indigo-500 transition-colors">CC BY-SA 4.0</a> License.</p>
+    <p class="mt-2 text-gray-400">&copy; 2026 MoSE &middot; USTC</p>
+    <p class="mt-2 text-gray-400">Please feel free to contact us if there is any question (<a href="mailto:luxion@mail.ustc.edu.cn" class="hover:text-indigo-500 transition-colors">luxion@mail.ustc.edu.cn</a>).</p>
+</footer>
+
+<button id="scroll-top-btn" class="fixed bottom-6 right-6 z-50 w-11 h-11 rounded-full text-white shadow-xl" style="background: linear-gradient(135deg, var(--ms-l), var(--ms-r));" aria-label="Back to top">
+    <i class="fas fa-arrow-up"></i>
+</button>
+
+<script>
+/* ============ Clip data ============ */
+const CLIPS = [
+    { id: 'hazy',            label: 'Dehazing',              group: 'global', in: 13.03, out: 38.70, caption: 'Dense synthetic haze — the Diffusion expert recovers global contrast and color.' },
+    { id: 'rain',            label: 'Deraining',             group: 'global', in:  9.73, out: 32.98, caption: 'Heavy rain streaks removed while grass and sky texture are re-synthesized.' },
+    { id: 'noisy',           label: 'Denoising',             group: 'global', in: 14.36, out: 35.55, caption: 'Severe sensor noise — iterative denoising restores clean edges without over-smoothing.' },
+    { id: 'motion-blurry',   label: 'Motion Deblur',         group: 'global', in: 21.91, out: 28.92, caption: 'GoPro motion blur — sharp structure recovered from a fast-moving scene.' },
+    { id: 'gaussian-blurry', label: 'Gaussian Deblur',       group: 'global', in: 20.95, out: 29.08, caption: 'Gaussian blur removed; fine text and edges become legible again.' },
+    { id: 'low-light',       label: 'Low-Light',             group: 'global', in:  5.09, out: 30.95, caption: 'Near-black input (5.1 dB) relit to a natural, noise-free exposure.' },
+    { id: 'jpeg-compressed', label: 'JPEG Artifacts',        group: 'global', in: 26.85, out: 29.18, caption: 'Blocking and ringing artifacts cleaned from a heavily compressed image.' },
+    { id: 'shadowed',        label: 'Shadow Removal',        group: 'local',  in: 11.43, out: 32.55, caption: 'Local degradation — the MAR expert rebuilds the wall from clean surrounding context.' },
+    { id: 'snowy',           label: 'Desnowing',             group: 'local',  in: 14.76, out: 34.23, caption: 'Snowflakes occlude the scene locally; MAR inpaints them from clean background.' },
+    { id: 'raindrop',        label: 'Raindrop Removal',      group: 'local',  in: 17.92, out: 32.20, caption: 'Adherent raindrops on the lens removed with locally coherent structure.' },
+    { id: 'uncompleted',     label: 'Face Inpainting',       group: 'local',  in:  5.39, out: 36.63, caption: 'Masked face regions regenerated — the strongest showcase of the MAR prior (+31.2 dB).' },
+];
+const ASSET = id => ({ before: `assets/${id}_input.jpg`, after: `assets/${id}_output.jpg` });
+
+/* ============ Compare widget ============ */
+function initCompare(root) {
+    const before = root.querySelector('.before-img');
+    const after  = root.querySelector('.after-img');
+    const handle = root.querySelector('.handle');
+    let dragging = false;
+
+    function apply(p) {
+        p = Math.max(0.02, Math.min(0.98, p));
+        after.style.clipPath = `inset(0 0 0 ${p * 100}%)`;
+        handle.style.left = `${p * 100}%`;
+    }
+    function setAspect() {
+        if (after.naturalWidth && after.naturalHeight) {
+            const spacer = root.querySelector('.aspect-spacer');
+            if (spacer) spacer.style.paddingTop = (after.naturalHeight / after.naturalWidth * 100) + '%';
+        }
+    }
+    after.addEventListener('load', setAspect);
+    if (after.complete && after.naturalWidth) setAspect();
+
+    function pointerToPct(clientX) {
+        const r = root.getBoundingClientRect();
+        return (clientX - r.left) / r.width;
+    }
+    root.addEventListener('pointerdown', e => { dragging = true; root.setPointerCapture(e.pointerId); apply(pointerToPct(e.clientX)); e.preventDefault(); });
+    root.addEventListener('pointermove', e => { if (dragging) apply(pointerToPct(e.clientX)); });
+    ['pointerup','pointercancel','lostpointercapture'].forEach(ev => root.addEventListener(ev, () => dragging = false));
+    /* keyboard access */
+    root.tabIndex = 0;
+    root.addEventListener('keydown', e => {
+        const cur = parseFloat(handle.style.left) / 100 || 0.5;
+        if (e.key === 'ArrowLeft')  { apply(cur - 0.05); e.preventDefault(); }
+        if (e.key === 'ArrowRight') { apply(cur + 0.05); e.preventDefault(); }
+    });
+    apply(0.5);
+    return { before, after, apply, setAspect };
+}
+
+/* ============ Main compare + chips ============ */
+const mainRoot = document.getElementById('main-compare');
+const mainCtl  = initCompare(mainRoot);
+const chipWrap = document.getElementById('task-chips');
+const mainPsnr = document.getElementById('main-psnr');
+const mainCap  = document.getElementById('main-caption');
+
+function showClip(clip) {
+    const a = ASSET(clip.id);
+    mainCtl.before.src = a.before;
+    mainCtl.after.src  = a.after;
+    mainPsnr.textContent = `${clip.in.toFixed(1)} → ${clip.out.toFixed(1)} dB  (+${(clip.out - clip.in).toFixed(1)})`;
+    mainCap.textContent = clip.caption;
+    mainCtl.apply(0.5);
+    chipWrap.querySelectorAll('.task-chip').forEach(c => c.classList.toggle('active', c.dataset.id === clip.id));
+}
+CLIPS.forEach(clip => {
+    const b = document.createElement('button');
+    b.className = 'task-chip';
+    b.dataset.id = clip.id;
+    b.innerHTML = (clip.group === 'local' ? '<i class="fas fa-object-ungroup mr-1 opacity-70"></i>' : '<i class="fas fa-globe mr-1 opacity-70"></i>') + clip.label;
+    b.title = (clip.group === 'local' ? 'Local degradation — MAR prior' : 'Global degradation — Diffusion prior');
+    b.addEventListener('click', () => showClip(clip));
+    chipWrap.appendChild(b);
+});
+showClip(CLIPS[0]);
+
+/* ============ Gallery ============ */
+const grid = document.getElementById('gallery-grid');
+CLIPS.forEach(clip => {
+    const a = ASSET(clip.id);
+    const cell = document.createElement('div');
+    cell.className = 'fade-in-up';
+    cell.innerHTML = `
+        <div class="compare mini">
+            <span class="aspect-spacer" style="padding-top:70%"></span>
+            <img class="cmp-img before-img" loading="lazy" src="${a.before}" alt="${clip.label} — degraded input">
+            <img class="cmp-img after-img"  loading="lazy" src="${a.after}"  alt="${clip.label} — MoSE restoration">
+            <span class="cmp-label left">Input</span>
+            <span class="cmp-label right">MoSE</span>
+            <span class="psnr-badge">+${(clip.out - clip.in).toFixed(1)} dB</span>
+            <div class="handle" style="left:50%"></div>
+        </div>
+        <p class="text-center text-sm font-semibold mt-2 font-display">${clip.label}
+           <span class="text-xs font-normal text-gray-400">· ${clip.group === 'local' ? 'local / MAR' : 'global / Diffusion'}</span></p>`;
+    grid.appendChild(cell);
+    initCompare(cell.querySelector('.compare'));
+});
+
+/* ============ BibTeX copy ============ */
+document.querySelectorAll('.bibtex-block').forEach(block => {
+    const btn = block.querySelector('.copy-btn');
+    const code = block.querySelector('.bibtex-code');
+    btn.addEventListener('click', () => {
+        navigator.clipboard.writeText(code.textContent.trim()).then(() => {
+            btn.innerHTML = '<i class="fas fa-check"></i> Copied!';
+            setTimeout(() => { btn.innerHTML = '<i class="fas fa-copy"></i> Copy'; }, 2000);
+        });
+    });
+});
+
+/* ============ Nav scroll state ============ */
+const nav = document.getElementById('top-nav');
+const topBtn = document.getElementById('scroll-top-btn');
+function onScroll() {
+    nav.classList.toggle('scrolled', window.scrollY > 40);
+    topBtn.classList.toggle('visible', window.scrollY > 500);
+}
+window.addEventListener('scroll', onScroll, { passive: true });
+onScroll();
+topBtn.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+
+/* ============ Fade-in on scroll ============ */
+const io = new IntersectionObserver(entries => {
+    entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add('visible'); io.unobserve(e.target); } });
+}, { threshold: 0.08 });
+document.querySelectorAll('.fade-in-up').forEach(el => io.observe(el));
+
+/* ============ Dark mode ============ */
+const darkToggle = document.getElementById('dark-toggle');
+const darkIcon = darkToggle.querySelector('i');
+function setDark(on, save = true) {
+    document.documentElement.classList.toggle('dark', on);
+    darkIcon.className = on ? 'fas fa-sun text-yellow-300' : 'fas fa-moon text-gray-200';
+    if (save) localStorage.setItem('mose-dark', on ? '1' : '0');
+}
+const saved = localStorage.getItem('mose-dark');
+setDark(saved === null ? window.matchMedia('(prefers-color-scheme: dark)').matches : saved === '1', false);
+darkToggle.addEventListener('click', () => setDark(!document.documentElement.classList.contains('dark')));
+</script>
+</body>
+</html>
